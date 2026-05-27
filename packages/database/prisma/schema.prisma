@@ -1,0 +1,531 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── MULTI-TENANCY ───────────────────────────────────────────────────────────
+
+model Tenant {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  customDomain String? @unique @map("custom_domain")
+  isActive    Boolean  @default(true) @map("is_active")
+  planId      String?  @map("plan_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  plan          Plan?          @relation(fields: [planId], references: [id])
+  branding      TenantBranding?
+  users         User[]
+  categories    Category[]
+  products      Product[]
+  orders        Order[]
+  tables        Table[]
+  deliverers    Deliverer[]
+  transactions  Transaction[]
+  expenses      Expense[]
+  revenues      Revenue[]
+  subscriptions Subscription[]
+  stockMovements StockMovement[]
+  printers      Printer[]
+  openingHours  OpeningHours[]
+
+  @@map("tenants")
+}
+
+model TenantBranding {
+  id             String  @id @default(cuid())
+  tenantId       String  @unique @map("tenant_id")
+  logoUrl        String? @map("logo_url")
+  faviconUrl     String? @map("favicon_url")
+  primaryColor   String  @default("#FF6B35") @map("primary_color")
+  secondaryColor String  @default("#1A1A2E") @map("secondary_color")
+  accentColor    String  @default("#F7C59F") @map("accent_color")
+  fontFamily     String  @default("Inter") @map("font_family")
+  bannerUrl      String? @map("banner_url")
+  welcomeMessage String? @map("welcome_message")
+  whatsapp       String?
+  instagram      String?
+  facebook       String?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("tenant_brandings")
+}
+
+// ─── PLANOS E ASSINATURAS ────────────────────────────────────────────────────
+
+model Plan {
+  id                  String   @id @default(cuid())
+  name                String
+  slug                String   @unique
+  priceMonthly        Decimal  @map("price_monthly") @db.Decimal(10, 2)
+  priceYearly         Decimal? @map("price_yearly") @db.Decimal(10, 2)
+  maxProducts         Int?     @map("max_products")
+  maxOrders           Int?     @map("max_orders")
+  maxUsers            Int?     @map("max_users")
+  hasCustomDomain     Boolean  @default(false) @map("has_custom_domain")
+  hasDeliveryModule   Boolean  @default(false) @map("has_delivery_module")
+  hasFinancialModule  Boolean  @default(false) @map("has_financial_module")
+  hasStockModule      Boolean  @default(true)  @map("has_stock_module")
+  isActive            Boolean  @default(true)  @map("is_active")
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  tenants       Tenant[]
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+model Subscription {
+  id               String             @id @default(cuid())
+  tenantId         String             @map("tenant_id")
+  planId           String             @map("plan_id")
+  status           SubscriptionStatus @default(ACTIVE)
+  stripeSubId      String?            @unique @map("stripe_sub_id")
+  currentPeriodStart DateTime         @map("current_period_start")
+  currentPeriodEnd   DateTime         @map("current_period_end")
+  canceledAt       DateTime?          @map("canceled_at")
+  createdAt        DateTime           @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan   Plan   @relation(fields: [planId], references: [id])
+
+  @@map("subscriptions")
+}
+
+// ─── USUÁRIOS ────────────────────────────────────────────────────────────────
+
+model User {
+  id           String    @id @default(cuid())
+  tenantId     String?   @map("tenant_id")
+  email        String    @unique
+  passwordHash String    @map("password_hash")
+  name         String
+  role         UserRole  @default(STAFF)
+  avatarUrl    String?   @map("avatar_url")
+  phone        String?
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  tenant          Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  refreshTokens   RefreshToken[]
+  orders          Order[]          @relation("CreatedBy")
+  orderStatusLogs OrderStatusLog[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("refresh_tokens")
+}
+
+// ─── CARDÁPIO ────────────────────────────────────────────────────────────────
+
+model Category {
+  id          String   @id @default(cuid())
+  tenantId    String   @map("tenant_id")
+  name        String
+  description String?
+  imageUrl    String?  @map("image_url")
+  sortOrder   Int      @default(0) @map("sort_order")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id          String      @id @default(cuid())
+  tenantId    String      @map("tenant_id")
+  categoryId  String?     @map("category_id")
+  name        String
+  description String?
+  price       Decimal     @db.Decimal(10, 2)
+  imageUrl    String?     @map("image_url")
+  isActive    Boolean     @default(true) @map("is_active")
+  isFeatured  Boolean     @default(false) @map("is_featured")
+  type        ProductType @default(FOOD)
+  preparationTimeMin Int? @map("preparation_time_min")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category       Category?       @relation(fields: [categoryId], references: [id])
+  additionals    Additional[]
+  orderItems     OrderItem[]
+  stockItem      StockItem?
+  stockMovements StockMovement[]
+
+  @@map("products")
+}
+
+model Additional {
+  id        String   @id @default(cuid())
+  productId String   @map("product_id")
+  name      String
+  price     Decimal  @db.Decimal(10, 2)
+  isActive  Boolean  @default(true) @map("is_active")
+  maxSelect Int      @default(1) @map("max_select")
+
+  product        Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  orderItemAdds  OrderItemAdditional[]
+
+  @@map("additionals")
+}
+
+// ─── ESTOQUE ─────────────────────────────────────────────────────────────────
+
+model StockItem {
+  id              String   @id @default(cuid())
+  productId       String   @unique @map("product_id")
+  currentQuantity Decimal  @default(0) @map("current_quantity") @db.Decimal(10, 3)
+  minQuantity     Decimal  @default(0) @map("min_quantity") @db.Decimal(10, 3)
+  unit            String   @default("un")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@map("stock_items")
+}
+
+model StockMovement {
+  id        String              @id @default(cuid())
+  tenantId  String              @map("tenant_id")
+  productId String              @map("product_id")
+  type      StockMovementType
+  quantity  Decimal             @db.Decimal(10, 3)
+  reason    String?
+  createdAt DateTime            @default(now()) @map("created_at")
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@map("stock_movements")
+}
+
+// ─── MESAS ────────────────────────────────────────────────────────────────────
+
+model Table {
+  id       String      @id @default(cuid())
+  tenantId String      @map("tenant_id")
+  number   Int
+  status   TableStatus @default(FREE)
+  capacity Int         @default(4)
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  orders Order[]
+
+  @@unique([tenantId, number])
+  @@map("tables")
+}
+
+// ─── PEDIDOS ─────────────────────────────────────────────────────────────────
+
+model Order {
+  id             String      @id @default(cuid())
+  tenantId       String      @map("tenant_id")
+  tableId        String?     @map("table_id")
+  delivererId    String?     @map("deliverer_id")
+  createdById    String?     @map("created_by_id")
+  code           Int
+  status         OrderStatus @default(PENDING)
+  type           OrderType   @default(DELIVERY)
+  customerName   String?     @map("customer_name")
+  customerPhone  String?     @map("customer_phone")
+  deliveryAddress String?    @map("delivery_address")
+  subtotal       Decimal     @db.Decimal(10, 2)
+  deliveryFee    Decimal     @default(0) @map("delivery_fee") @db.Decimal(10, 2)
+  discount       Decimal     @default(0) @db.Decimal(10, 2)
+  total          Decimal     @db.Decimal(10, 2)
+  paymentMethod  PaymentMethod? @map("payment_method")
+  paymentStatus  PaymentStatus  @default(PENDING) @map("payment_status")
+  notes          String?
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  table       Table?           @relation(fields: [tableId], references: [id])
+  deliverer   Deliverer?       @relation(fields: [delivererId], references: [id])
+  createdBy   User?            @relation("CreatedBy", fields: [createdById], references: [id])
+  items       OrderItem[]
+  statusLogs  OrderStatusLog[]
+
+  @@unique([tenantId, code])
+  @@map("orders")
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String  @map("order_id")
+  productId String  @map("product_id")
+  quantity  Int
+  unitPrice Decimal @map("unit_price") @db.Decimal(10, 2)
+  total     Decimal @db.Decimal(10, 2)
+  notes     String?
+
+  order       Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product     Product               @relation(fields: [productId], references: [id])
+  additionals OrderItemAdditional[]
+
+  @@map("order_items")
+}
+
+model OrderItemAdditional {
+  id           String  @id @default(cuid())
+  orderItemId  String  @map("order_item_id")
+  additionalId String  @map("additional_id")
+  quantity     Int     @default(1)
+  unitPrice    Decimal @map("unit_price") @db.Decimal(10, 2)
+
+  orderItem  OrderItem  @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  additional Additional @relation(fields: [additionalId], references: [id])
+
+  @@map("order_item_additionals")
+}
+
+model OrderStatusLog {
+  id        String      @id @default(cuid())
+  orderId   String      @map("order_id")
+  userId    String?     @map("user_id")
+  status    OrderStatus
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user  User? @relation(fields: [userId], references: [id])
+
+  @@map("order_status_logs")
+}
+
+// ─── ENTREGADORES ────────────────────────────────────────────────────────────
+
+model Deliverer {
+  id           String          @id @default(cuid())
+  tenantId     String          @map("tenant_id")
+  name         String
+  phone        String?
+  vehicleType  VehicleType?    @map("vehicle_type")
+  licensePlate String?         @map("license_plate")
+  pixKey       String?         @map("pix_key")
+  commission   Decimal         @default(0) @db.Decimal(5, 2)
+  isActive     Boolean         @default(true) @map("is_active")
+  createdAt    DateTime        @default(now()) @map("created_at")
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  orders      Order[]
+  settlements DelivererSettlement[]
+
+  @@map("deliverers")
+}
+
+model DelivererSettlement {
+  id          String    @id @default(cuid())
+  delivererId String    @map("deliverer_id")
+  periodStart DateTime  @map("period_start")
+  periodEnd   DateTime  @map("period_end")
+  totalOrders Int       @map("total_orders")
+  totalAmount Decimal   @map("total_amount") @db.Decimal(10, 2)
+  commission  Decimal   @db.Decimal(10, 2)
+  netAmount   Decimal   @map("net_amount") @db.Decimal(10, 2)
+  paidAt      DateTime? @map("paid_at")
+  notes       String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  deliverer Deliverer @relation(fields: [delivererId], references: [id])
+
+  @@map("deliverer_settlements")
+}
+
+// ─── FINANCEIRO ──────────────────────────────────────────────────────────────
+
+model Transaction {
+  id          String            @id @default(cuid())
+  tenantId    String            @map("tenant_id")
+  type        TransactionType
+  category    String
+  description String
+  amount      Decimal           @db.Decimal(10, 2)
+  date        DateTime          @db.Date
+  status      TransactionStatus @default(PENDING)
+  paymentMethod PaymentMethod?  @map("payment_method")
+  orderId     String?           @map("order_id")
+  notes       String?
+  dueDate     DateTime?         @map("due_date") @db.Date
+  paidAt      DateTime?         @map("paid_at")
+  createdAt   DateTime          @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("transactions")
+}
+
+model Expense {
+  id          String            @id @default(cuid())
+  tenantId    String            @map("tenant_id")
+  category    String
+  description String
+  amount      Decimal           @db.Decimal(10, 2)
+  dueDate     DateTime          @map("due_date") @db.Date
+  paidAt      DateTime?         @map("paid_at")
+  status      TransactionStatus @default(PENDING)
+  isRecurring Boolean           @default(false) @map("is_recurring")
+  recurrence  String?
+  notes       String?
+  createdAt   DateTime          @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("expenses")
+}
+
+model Revenue {
+  id          String   @id @default(cuid())
+  tenantId    String   @map("tenant_id")
+  description String
+  amount      Decimal  @db.Decimal(10, 2)
+  date        DateTime @db.Date
+  category    String
+  notes       String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("revenues")
+}
+
+// ─── IMPRESSORAS ─────────────────────────────────────────────────────────────
+
+model Printer {
+  id         String   @id @default(cuid())
+  tenantId   String   @map("tenant_id")
+  name       String
+  ipAddress  String?  @map("ip_address")
+  port       Int?     @default(9100)
+  isDefault  Boolean  @default(false) @map("is_default")
+  isActive   Boolean  @default(true)  @map("is_active")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("printers")
+}
+
+// ─── HORÁRIOS ────────────────────────────────────────────────────────────────
+
+model OpeningHours {
+  id        String  @id @default(cuid())
+  tenantId  String  @map("tenant_id")
+  dayOfWeek Int     @map("day_of_week")
+  openTime  String  @map("open_time")
+  closeTime String  @map("close_time")
+  isOpen    Boolean @default(true) @map("is_open")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, dayOfWeek])
+  @@map("opening_hours")
+}
+
+// ─── ENUMS ───────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  SUPER_ADMIN
+  TENANT_ADMIN
+  MANAGER
+  STAFF
+  DELIVERER
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  READY
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum OrderType {
+  DELIVERY
+  TAKEOUT
+  DINE_IN
+}
+
+enum PaymentMethod {
+  CASH
+  CREDIT_CARD
+  DEBIT_CARD
+  PIX
+  MEAL_VOUCHER
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  REFUNDED
+}
+
+enum TableStatus {
+  FREE
+  OCCUPIED
+  RESERVED
+}
+
+enum ProductType {
+  FOOD
+  DRINK
+  DESSERT
+  COMBO
+  OTHER
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum TransactionStatus {
+  PENDING
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  TRIALING
+}
+
+enum StockMovementType {
+  IN
+  OUT
+  ADJUSTMENT
+  SALE
+}
+
+enum VehicleType {
+  MOTORCYCLE
+  BICYCLE
+  CAR
+  WALKING
+}

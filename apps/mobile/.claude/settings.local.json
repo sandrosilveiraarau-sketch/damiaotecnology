@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node -e \"console.log\\('SDK:', require\\('C:/Users/sandr/Damiao_Tecnology/node_modules/expo/package.json'\\).version\\)\")",
+      "Bash(curl -s \"http://localhost:8081/json\")",
+      "Bash(curl -s \"http://localhost:8081/_expo/manifest\")",
+      "Bash(curl -s \"http://localhost:8081/manifest\")",
+      "Bash(curl -s -H \"Host: 192.168.15.9:8081\" \"http://192.168.15.9:8081/manifest\")",
+      "Bash(curl -s \"http://localhost:8081\")"
+    ]
+  }
+}
